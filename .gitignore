@@ -1,0 +1,33 @@
+# Python bytecode & caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Keystore & sensitive runtime files
+# (Assumes src/constants.py auto-creates keystore/keys/ on startup)
+keystore/
+*.pem
+*.key
+*.crt
+*.p12
+.env
+
+# IDE & OS clutter
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Build / packaging artifacts
+build/
+dist/
+*.egg-info/

@@ -1,0 +1,1 @@
+## Shared constants (AES/RSA key sizes, host, port, paths)
