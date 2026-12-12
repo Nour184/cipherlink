@@ -12,8 +12,6 @@ venv/
 env/
 
 # Keystore & sensitive runtime files
-# (Assumes src/constants.py auto-creates keystore/keys/ on startup)
-keystore/
 *.pem
 *.key
 *.crt
