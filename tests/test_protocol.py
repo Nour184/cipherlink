@@ -3,10 +3,13 @@ import socket
 import struct
 import pytest
 
-from src.network.protocol import (
+from src.constants import (
+    ENCODING,
     HEADER_FORMAT,
     MAX_PACKET_SIZE,
     MSG_TYPES,
+)
+from src.network.protocol import (
     create_packet,
     decode_base64,
     encode_base64,
@@ -135,13 +138,13 @@ def test_recive_packet_rejects_bad_headers_and_json():
         recive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
 
     # Valid JSON, unknown msg_type
-    bad_type = json.dumps({"type": "FAKE_TYPE", "payload": {}}).encode("utf-8")
+    bad_type = json.dumps({"type": "FAKE_TYPE", "payload": {}}).encode(ENCODING)
     frame = struct.pack(HEADER_FORMAT, len(bad_type)) + bad_type
     with pytest.raises(ValueError):
         recive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
 
     # Valid JSON, payload is not a dict
-    bad_payload = json.dumps({"type": "MSG", "payload": "not-a-dict"}).encode("utf-8")
+    bad_payload = json.dumps({"type": "MSG", "payload": "not-a-dict"}).encode(ENCODING)
     frame = struct.pack(HEADER_FORMAT, len(bad_payload)) + bad_payload
     with pytest.raises(ValueError):
         recive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]

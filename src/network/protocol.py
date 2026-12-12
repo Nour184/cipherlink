@@ -4,16 +4,13 @@ import json
 import base64
 from typing import Any
 
-# msg types between entities
-MSG_TYPES = {
-    "CLIENT_MATE", "SERVER_MATE", "KEY_EXCHANGE", "KEY_ACK", 
-    "REQ_AUTH", "AUTH_STAT", "MSG", "KILL_MATE", "CODE_RED"
-}
-
-#prefix for packet length
-HEADER_FORMAT = "!I"             #network-byte order, unsigned 4-byte integer 
-HEADER_SIZE = struct.calcsize(HEADER_FORMAT) 
-MAX_PACKET_SIZE = 1024 * 1024    #safety threshold for malwared/oversized packets
+from src.constants import (
+    ENCODING,
+    HEADER_FORMAT,
+    HEADER_SIZE,
+    MAX_PACKET_SIZE,
+    MSG_TYPES,
+)
 
 """ convert raw bytes (keys, nonces,....) into a JSON-safe ASCII string """
 def encode_base64(data: bytes) -> str:
@@ -41,7 +38,7 @@ def create_packet(msg_type: str, payload: dict[str, Any]) -> bytes:
         raise ValueError("Error: payload is not a dict")
     
     content = {"type": msg_type, "payload": payload}
-    body = json.dumps(content).encode("utf-8")
+    body = json.dumps(content).encode(ENCODING)
 
     if len(body) > MAX_PACKET_SIZE: #safty threshold
         raise ValueError(f"Packet size{len(body)} exceeds limit of {MAX_PACKET_SIZE} bytes")
@@ -85,7 +82,7 @@ def recive_packet(sk: socket.socket) -> dict[str, Any]:
 
     body_raw = receive_loop(sk, body_len)
     try:
-        pkt = json.loads(body_raw.decode("utf-8"))
+        pkt = json.loads(body_raw.decode(ENCODING))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("Malformed JSON packet") from exc
     
