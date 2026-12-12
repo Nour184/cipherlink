@@ -73,7 +73,7 @@ def send_packet(sk: socket.socket, msg_type: str, payload: dict[str, Any]) -> No
 
 
 """ receive/parse one packet from the socket"""
-def recive_packet(sk: socket.socket) -> dict[str, Any]:
+def receive_packet(sk: socket.socket) -> dict[str, Any]:
     header = receive_loop(sk, HEADER_SIZE)
     (body_len,) = struct.unpack(HEADER_FORMAT, header)
     

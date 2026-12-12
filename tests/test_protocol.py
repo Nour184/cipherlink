@@ -14,7 +14,7 @@ from src.network.protocol import (
     decode_base64,
     encode_base64,
     receive_loop,
-    recive_packet,
+    receive_packet,
     send_packet,
 )
 
@@ -85,7 +85,7 @@ def test_send_and_receive_all_msg_types():
         for msg_type in MSG_TYPES:
             nonce = b"\x01\x02\x03\x04"
             send_packet(s1, msg_type, {"nonce_b64": encode_base64(nonce)})
-            packet = recive_packet(s2)
+            packet = receive_packet(s2)
 
             assert packet["type"] == msg_type
             assert decode_base64(packet["payload"]["nonce_b64"]) == nonce
@@ -101,9 +101,9 @@ def test_back_to_back_packets_do_not_merge():
         send_packet(s1, "MSG", {"text": "hello"})
         send_packet(s1, "KILL_MATE", {"reason": "done"})
 
-        assert recive_packet(s2)["type"] == "CLIENT_MATE"
-        assert recive_packet(s2)["payload"]["text"] == "hello"
-        assert recive_packet(s2)["type"] == "KILL_MATE"
+        assert receive_packet(s2)["type"] == "CLIENT_MATE"
+        assert receive_packet(s2)["payload"]["text"] == "hello"
+        assert receive_packet(s2)["type"] == "KILL_MATE"
     finally:
         s1.close()
         s2.close()
@@ -116,38 +116,38 @@ def test_receive_loop_and_fragmented_tcp_stream():
     raw_frame = create_packet("SERVER_MATE", {"status": "ready", "data": "fragment-test"})
     fake_sock = _FragmentedSocket(raw_frame, chunk_size=3)
 
-    packet = recive_packet(fake_sock)  # type: ignore[arg-type]
+    packet = receive_packet(fake_sock)  # type: ignore[arg-type]
     assert packet == {"type": "SERVER_MATE", "payload": {"status": "ready", "data": "fragment-test"}}
 
 
 # --- Error & disconnect tests ---
 
-def test_recive_packet_rejects_bad_headers_and_json():
+def test_receive_packet_rejects_bad_headers_and_json():
     # Zero-length header
     with pytest.raises(ValueError):
-        recive_packet(_FragmentedSocket(struct.pack(HEADER_FORMAT, 0)))  # type: ignore[arg-type]
+        receive_packet(_FragmentedSocket(struct.pack(HEADER_FORMAT, 0)))  # type: ignore[arg-type]
 
     # Oversized header
     with pytest.raises(ValueError):
-        recive_packet(_FragmentedSocket(struct.pack(HEADER_FORMAT, MAX_PACKET_SIZE + 1)))  # type: ignore[arg-type]
+        receive_packet(_FragmentedSocket(struct.pack(HEADER_FORMAT, MAX_PACKET_SIZE + 1)))  # type: ignore[arg-type]
 
     # Broken JSON body
     bad_json = b"{broken-json"
     frame = struct.pack(HEADER_FORMAT, len(bad_json)) + bad_json
     with pytest.raises(ValueError):
-        recive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
+        receive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
 
     # Valid JSON, unknown msg_type
     bad_type = json.dumps({"type": "FAKE_TYPE", "payload": {}}).encode(ENCODING)
     frame = struct.pack(HEADER_FORMAT, len(bad_type)) + bad_type
     with pytest.raises(ValueError):
-        recive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
+        receive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
 
     # Valid JSON, payload is not a dict
     bad_payload = json.dumps({"type": "MSG", "payload": "not-a-dict"}).encode(ENCODING)
     frame = struct.pack(HEADER_FORMAT, len(bad_payload)) + bad_payload
     with pytest.raises(ValueError):
-        recive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
+        receive_packet(_FragmentedSocket(frame))  # type: ignore[arg-type]
 
 
 def test_disconnect_and_closed_socket_errors():
@@ -155,7 +155,7 @@ def test_disconnect_and_closed_socket_errors():
     s1.close()
     try:
         with pytest.raises(ConnectionError):
-            recive_packet(s2)
+            receive_packet(s2)
         with pytest.raises(ConnectionError):
             send_packet(s1, "CODE_RED", {"message": "socket already closed"})
     finally:
