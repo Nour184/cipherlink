@@ -29,3 +29,7 @@ MSG_TYPES = {
 
 #**************************** Cryptographic Defaults ********************************
 """ (hashing, blk ciphers,...etc) constants """
+
+# Public key (RSA) - NIST SP 800-131A: RSA keys below 2048 bits are disallowed
+RSA_KEY_SIZE = 2048
+RSA_MIN_KEY_SIZE = 2048
