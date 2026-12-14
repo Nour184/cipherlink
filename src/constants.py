@@ -29,3 +29,7 @@ MSG_TYPES = {
 
 #**************************** Cryptographic Defaults ********************************
 """ (hashing, blk ciphers,...etc) constants """
+
+
+#*************************** Authentication Defaults ********************************** 
+SALT_SIZE = 16
