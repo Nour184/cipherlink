@@ -1,11 +1,7 @@
-import json
 import os
-from datetime import datetime, timezone
-from typing import Any
-from pathlib import Path
 
 from src.ciphers.hashing import compute_hash, verify_hash
-from src.constants import USERS_DB_PATH, SALT_SIZE
+from src.constants import SALT_SIZE
 
 """Hash a password with a random salt using the suite's hashing module. Returns (salt_hex, hash_hex)."""
 def hash_password(password: str) -> tuple[str, str]:
