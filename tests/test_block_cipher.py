@@ -1,8 +1,6 @@
 import queue
-#from src.ciphers.block_cipher import EncryptionWorker
-from src.ciphers.block_cipher import encrypt_aes, decrypt_aes,EncryptionWorker
 from Crypto.Random import get_random_bytes
-
+from src.ciphers.block_cipher import encrypt_aes, decrypt_aes, EncryptionWorker
 
 key = get_random_bytes(16)
 message = b"hi nourhan"
@@ -108,3 +106,30 @@ for msg in messages:
     print("Threaded message:", decrypted)
 
 print("EncryptionWorker test: Passed")
+
+
+# Test missing key
+try:
+    EncryptionWorker(plaintext_queue, ciphertext_queue, None)
+except ValueError:
+    print("Missing key test: Passed")
+else:
+    raise AssertionError("Missing key was accepted")
+
+
+# Test invalid key length
+try:
+    EncryptionWorker(plaintext_queue, ciphertext_queue, b"123")
+except ValueError:
+    print("Invalid key length test: Passed")
+else:
+    raise AssertionError("Invalid key length was accepted")
+
+
+# Test omitted key argument
+try:
+    EncryptionWorker(plaintext_queue, ciphertext_queue)
+except TypeError:
+    print("Required key test: Passed")
+else:
+    raise AssertionError("Key argument was not required")

@@ -1,6 +1,5 @@
 import threading
 import queue
-from Crypto.Random import get_random_bytes
 from Crypto.Cipher import AES
 
 
@@ -34,19 +33,29 @@ def decrypt_aes(
     return plaintext
 
 
+
 class EncryptionWorker(threading.Thread):
 
     def __init__(
         self,
         plaintext_queue: queue.Queue,
         ciphertext_queue: queue.Queue,
-        key: bytes | None = None
+        key: bytes
     ):
         super().__init__()
 
+        if key is None:
+            raise ValueError("AES key is required")
+
+        if not isinstance(key, bytes):
+            raise ValueError("AES key must be bytes")
+
+        if len(key) not in (16, 24, 32):
+            raise ValueError("Invalid AES key length")
+
         self.plaintext_queue = plaintext_queue
         self.ciphertext_queue = ciphertext_queue
-        self.key = get_random_bytes(16) if key is None else key
+        self.key = key
 
     def run(self):
         while True:
