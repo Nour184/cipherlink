@@ -125,3 +125,51 @@ class TestKeyManager:
         with pytest.raises(FileNotFoundError):
             KeyManager.load_rsa_public_key("does_not_exist", directory=tmp_path)
 
+    def test_list_keys(self, tmp_path: Path):
+        # Empty / missing directory returns []
+        assert KeyManager.list_keys(tmp_path / "nonexistent") == []
+        assert KeyManager.list_keys(tmp_path) == []
+
+        # Ignored unrelated file (e.g., .gitkeep)
+        (tmp_path / ".gitkeep").write_text("")
+
+        aes_key = KeyManager.generate_aes_key(128)
+        KeyManager.save_aes_key("session_aes", aes_key, "pass123", tmp_path)
+
+        priv1, pub1 = KeyManager.generate_rsa_key(2048)
+        KeyManager.save_rsa_keypair("rsa_enc", priv1, pub1, passphrase="secret", directory=tmp_path)
+
+        priv2, pub2 = KeyManager.generate_rsa_key(2048)
+        KeyManager.save_rsa_keypair("rsa_plain", priv2, pub2, passphrase=None, directory=tmp_path)
+
+        listed = KeyManager.list_keys(tmp_path)
+        by_name = {item["name"]: item for item in listed}
+
+        assert set(by_name.keys()) == {"session_aes", "rsa_enc", "rsa_plain"}
+        assert by_name["session_aes"]["type"] == "symmetric"
+        assert by_name["session_aes"]["encrypted"] is True
+        assert by_name["rsa_enc"]["type"] == "asymmetric"
+        assert by_name["rsa_enc"]["encrypted"] is True
+        assert by_name["rsa_plain"]["type"] == "asymmetric"
+        assert by_name["rsa_plain"]["encrypted"] is False
+
+    def test_delete_key(self, tmp_path: Path):
+        aes_key = KeyManager.generate_aes_key(128)
+        aes_path = KeyManager.save_aes_key("temp_aes", aes_key, "pass123", tmp_path)
+
+        priv, pub = KeyManager.generate_rsa_key(2048)
+        priv_path, pub_path = KeyManager.save_rsa_keypair("temp_rsa", priv, pub, directory=tmp_path)
+
+        assert KeyManager.delete_key("temp_aes", tmp_path) is True
+        assert not aes_path.exists()
+        assert KeyManager.delete_key("temp_aes", tmp_path) is False
+
+        assert KeyManager.delete_key("temp_rsa", tmp_path) is True
+        assert not priv_path.exists()
+        assert not pub_path.exists()
+        assert KeyManager.delete_key("temp_rsa", tmp_path) is False
+
+        with pytest.raises(ValueError):
+            KeyManager.delete_key("../evil", tmp_path)
+
+

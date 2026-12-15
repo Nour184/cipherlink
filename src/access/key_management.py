@@ -170,3 +170,71 @@ class KeyManager:
         pub_key = RSA.import_key(pem_bytes)
         return pub_key.public_key().export_key(format="PEM")
 
+    @classmethod
+    def list_keys(cls, directory: Path = KEYS_DIR) -> list[dict]:
+        """List stored symmetric and asymmetric keys in `directory`.
+        Returns entries: {"name": str, "type": "symmetric" | "asymmetric", "encrypted": bool, "path": str}.
+        """
+        if not directory.exists():
+            return []
+
+        results: list[dict] = []
+        asymmetric_files: dict[str, dict[str, Path]] = {}
+
+        for entry in sorted(directory.iterdir(), key=lambda p: p.name):
+            if not entry.is_file():
+                continue
+            fname = entry.name
+            if fname.endswith(".skey.json"):
+                key_name = fname.removesuffix(".skey.json")
+                results.append({
+                    "name": key_name,
+                    "type": "symmetric",
+                    "encrypted": True,
+                    "path": str(entry),
+                })
+            elif fname.endswith("_private.pem"):
+                key_name = fname.removesuffix("_private.pem")
+                asymmetric_files.setdefault(key_name, {})["private"] = entry
+            elif fname.endswith("_public.pem"):
+                key_name = fname.removesuffix("_public.pem")
+                asymmetric_files.setdefault(key_name, {})["public"] = entry
+
+        for key_name in sorted(asymmetric_files):
+            files = asymmetric_files[key_name]
+            priv_path = files.get("private")
+            pub_path = files.get("public")
+            encrypted = False
+            if priv_path is not None:
+                encrypted = b"ENCRYPTED PRIVATE KEY" in priv_path.read_bytes()
+            primary_path = priv_path if priv_path is not None else pub_path
+            results.append({
+                "name": key_name,
+                "type": "asymmetric",
+                "encrypted": encrypted,
+                "path": str(primary_path),
+            })
+
+        return results
+
+    @classmethod
+    def delete_key(cls, name: str, directory: Path = KEYS_DIR) -> bool:
+        """Delete key file(s) for `name` (`.skey.json`, `_private.pem`, `_public.pem`).
+        Returns True if at least one file was deleted, False if none existed.
+        """
+        if not _is_valid_filename(name):
+            raise ValueError("invalid key name")
+
+        candidates = [
+            directory / f"{name}.skey.json",
+            directory / f"{name}_private.pem",
+            directory / f"{name}_public.pem",
+        ]
+        deleted = False
+        for path in candidates:
+            if path.is_file():
+                path.unlink()
+                deleted = True
+        return deleted
+
+
