@@ -174,6 +174,14 @@ class KeyManager:
         return pub_key.public_key().export_key(format="PEM")
 
     @classmethod
+    def import_rsa_key(cls, pem: bytes | str, passphrase: str | None = None) -> RSA.RsaKey:
+        """Parse an RSA public or private key from PEM bytes/string into an RsaKey object."""
+        try:
+            return RSA.import_key(pem, passphrase=passphrase)
+        except (ValueError, IndexError, TypeError) as exc:
+            raise ValueError("Invalid RSA key or wrong passphrase.") from exc
+
+    @classmethod
     def list_keys(cls, directory: Path = KEYS_DIR) -> list[dict]:
         """List stored symmetric and asymmetric keys in `directory`.
         Returns entries: {"name": str, "type": "symmetric" | "asymmetric", "encrypted": bool, "path": str}.

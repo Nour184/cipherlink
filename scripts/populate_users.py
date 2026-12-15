@@ -14,7 +14,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from src.access.auth.user_store import UserStore
+from src.access.auth.user_store import UserDB
 from src.constants import USERS_DB_PATH
 
 DEFAULT_USERS = [
@@ -40,7 +40,7 @@ def populate_users(
         print(f"[RESET] Cleared {USERS_DB_PATH}")
 
     _ensure_valid_json(USERS_DB_PATH)
-    store = UserStore(db_path=USERS_DB_PATH)
+    store = UserDB(db_path=USERS_DB_PATH)
 
     users_to_add = [extra_user] if extra_user else DEFAULT_USERS
 
