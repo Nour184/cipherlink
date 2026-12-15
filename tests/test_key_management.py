@@ -104,6 +104,24 @@ class TestKeyManager:
         assert KeyManager.load_rsa_private_key(key_name, passphrase=None, directory=tmp_path) == private_pem
         assert KeyManager.load_rsa_public_key(key_name, directory=tmp_path) == public_pem
 
+    def test_import_rsa_key(self, tmp_path: Path):
+        private_pem, public_pem = KeyManager.generate_rsa_key(2048)
+        priv_obj = KeyManager.import_rsa_key(private_pem)
+        pub_obj = KeyManager.import_rsa_key(public_pem)
+        assert priv_obj.has_private()
+        assert not pub_obj.has_private()
+
+        priv_path, _ = KeyManager.save_rsa_keypair(
+            "enc_import", private_pem, public_pem, passphrase="secret", directory=tmp_path
+        )
+        enc_obj = KeyManager.import_rsa_key(priv_path.read_bytes(), passphrase="secret")
+        assert enc_obj.has_private()
+
+        with pytest.raises(ValueError):
+            KeyManager.import_rsa_key(b"not-a-valid-pem")
+        with pytest.raises(ValueError):
+            KeyManager.import_rsa_key(priv_path.read_bytes(), passphrase="wrong")
+
     def test_rsa_key_storage_validation_and_missing(self, tmp_path: Path):
         private_pem, public_pem = KeyManager.generate_rsa_key(2048)
 

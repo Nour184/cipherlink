@@ -1,0 +1,8 @@
+{
+  "subject": "cipherlink-server",
+  "issuer": "CipherLink-Local-CA",
+  "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAofjE4wX4MB9qoFWYEZ+A\n65Mda3EXlJkcA36HnJnQCOP7VsZKPIwHLUJ9igj+frVpxouHkmsHbTrFS+cqrmRs\nRRSP9BpMu0qVxQuNIApBZj8b17zoGIYcMYVtow9PenyH5964JACTZsR9re5ik+th\nptQ+wPygPr9pP8lHXu5XZp1b7JpU03s2maRN3LeYIHBKzBBQlGm8OvF6YsBozVpn\nmnWnNYTo/9Cc8vWpPJ5hWzWnGflIkRBs0JCainog4lhMCOEa9+mgJXpR9arZs1iw\nzFx+C8p1WCkXp0wanQhCLYRuAMf/8JHGRl++MMgCVH+itU76CUagBfLi3qk4WImc\nlQIDAQAB\n-----END PUBLIC KEY-----",
+  "issued_at": "2026-12-15T22:29:31.536431+00:00",
+  "expires_at": "2027-12-15T22:29:31.536431+00:00",
+  "ca_signature_b64": "EflzcBMikFeohPtOgDupKUuvo6dnDtu2uldQAEJmF9SPy4ofgefQwnEDpUcR4bTBOBWGAwEoOZen2R3WEgH1kABCPHSdv7ZkDj073sSlOhq1mbQninTpP3eVZ3wS2ykKhJKQuHKJdly3kC9nZk5fNjg5ypfgk+0fRhUCdHTgriJxjUjmfXL+wDxvm6tefmFJ4FOWvtmdkxaUJ4B0jmnNPvSmir39IQ+6KsNb86s9cS4post2s4OB3DsE8nAU+peUjUvviAcPbIhnMjOLQ4iGB/e9ZIc7mjTN1iZsF0n7LP3CoGKZ3DZUApIWPxs/UxlPsfb1pLflJYmrNMoOvTJSpQ=="
+}

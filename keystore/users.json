@@ -1,0 +1,17 @@
+{
+  "alice": {
+    "salt_b16": "c1a08a1e2305dbebdb3b56ca5821799d",
+    "hash_b16": "b2c0bc65e371792ee3f34ce0d64ab0704b96691788bda958fed72d4f174ee1e8",
+    "created_at": "2026-12-15T22:29:27.323707+00:00"
+  },
+  "bob": {
+    "salt_b16": "f914d26137e6c4f1e0543328d731fddf",
+    "hash_b16": "319f8af08a4b59542257b4baddb9895867dc62dbf5d1a56fa10835564e3d3144",
+    "created_at": "2026-12-15T22:29:27.333883+00:00"
+  },
+  "admin": {
+    "salt_b16": "c681986379f5f35ce24b4996133b054b",
+    "hash_b16": "9b6a7bd8d7851d02d4a56baacff4e0de01163c01a405fab24a10281e55945c75",
+    "created_at": "2026-12-15T22:29:27.347485+00:00"
+  }
+}
