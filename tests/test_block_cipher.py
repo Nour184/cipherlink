@@ -1,135 +1,166 @@
 import queue
+
+import pytest
 from Crypto.Random import get_random_bytes
-from src.ciphers.block_cipher import encrypt_aes, decrypt_aes, EncryptionWorker
 
-key = get_random_bytes(16)
-message = b"hi nourhan"
+from src.ciphers.block_cipher import EncryptionWorker, decrypt_aes, encrypt_aes
 
-result = encrypt_aes(message, key)
-
-print("Original message:", message)
-print("Nonce:", result["nonce"].hex())
-print("Ciphertext:", result["ciphertext"].hex())
-print("Tag:", result["tag"].hex())
-
-decrypted = decrypt_aes(
-    result["ciphertext"],
-    key,
-    result["nonce"],
-    result["tag"]
-)
-
-print("Decrypted message:", decrypted)
-
-assert decrypted == message
-
-print("Decryption test: Passed")
+MESSAGE = b"hi nourhan"
 
 
-# Test decryption with a wrong key
-wrong_key = get_random_bytes(16)
-
-try:
-    decrypt_aes(
-        result["ciphertext"],
-        wrong_key,
-        result["nonce"],
-        result["tag"]
-    )
-except ValueError:
-    print("Wrong key test: Passed")
-else:
-    raise AssertionError("Wrong key was accepted")
-
-# Test modified ciphertext
-tampered = bytearray(result["ciphertext"])
-tampered[0] ^= 1
-
-try:
-    decrypt_aes(
-        bytes(tampered),
-        key,
-        result["nonce"],
-        result["tag"]
-    )
-except ValueError:
-    print("Tampering test: Passed")
-else:
-    raise AssertionError("Tampered ciphertext was accepted")
+@pytest.fixture
+def key():
+    return get_random_bytes(16)
 
 
-# Test encrypting the same message twice
-result2 = encrypt_aes(message, key)
-
-assert result["nonce"] != result2["nonce"]
-assert result["ciphertext"] != result2["ciphertext"]
-
-print("Fresh nonce test: Passed")
+def _decrypt(result, key):
+    return decrypt_aes(result["ciphertext"], key, result["nonce"], result["tag"])
 
 
+# encrypt_aes / decrypt_aes
 
-# Test threaded encryption
-plaintext_queue = queue.Queue()
-ciphertext_queue = queue.Queue()
+@pytest.mark.parametrize("size", [16, 24, 32])
+def test_round_trip_all_key_sizes(size):
+    k = get_random_bytes(size)
+    assert _decrypt(encrypt_aes(MESSAGE, k), k) == MESSAGE
 
-worker = EncryptionWorker(
-    plaintext_queue,
-    ciphertext_queue,
-    key
-)
 
-worker.start()
+def test_round_trip_empty_message(key):
+    assert _decrypt(encrypt_aes(b"", key), key) == b""
 
-messages = [b"Hello", b"How are you?", b"Bye"]
 
-for msg in messages:
-    plaintext_queue.put(msg)
+def test_ciphertext_is_not_plaintext(key):
+    assert encrypt_aes(MESSAGE, key)["ciphertext"] != MESSAGE
 
-plaintext_queue.put(None)
 
-worker.join(timeout=5)
-assert not worker.is_alive()
+def test_fresh_nonce_each_time(key):
+    first = encrypt_aes(MESSAGE, key)
+    second = encrypt_aes(MESSAGE, key)
+    assert first["nonce"] != second["nonce"]
+    assert first["ciphertext"] != second["ciphertext"]
 
-nonces = set()
 
-for msg in messages:
+def test_wrong_key_rejected(key):
+    result = encrypt_aes(MESSAGE, key)
+    with pytest.raises(ValueError):
+        _decrypt(result, get_random_bytes(16))
+
+
+@pytest.mark.parametrize("field", ["ciphertext", "nonce", "tag"])
+def test_tampering_rejected(key, field):
+    result = encrypt_aes(MESSAGE, key)
+    tampered = bytearray(result[field])
+    tampered[0] ^= 1
+    result[field] = bytes(tampered)
+    with pytest.raises(ValueError):
+        _decrypt(result, key)
+
+
+@pytest.mark.parametrize("bad_key", [None, "0123456789abcdef", b"123", b"x" * 17])
+def test_encrypt_rejects_bad_key(bad_key):
+    with pytest.raises(ValueError):
+        encrypt_aes(MESSAGE, bad_key)
+
+
+@pytest.mark.parametrize("bad_plaintext", ["text", None, 123])
+def test_encrypt_rejects_non_bytes_plaintext(key, bad_plaintext):
+    with pytest.raises(ValueError):
+        encrypt_aes(bad_plaintext, key)
+
+
+def test_decrypt_rejects_bad_key(key):
+    result = encrypt_aes(MESSAGE, key)
+    with pytest.raises(ValueError):
+        _decrypt(result, b"short")
+
+
+def test_decrypt_rejects_non_bytes_inputs(key):
+    result = encrypt_aes(MESSAGE, key)
+    with pytest.raises(ValueError):
+        decrypt_aes("not bytes", key, result["nonce"], result["tag"])
+    with pytest.raises(ValueError):
+        decrypt_aes(result["ciphertext"], key, None, result["tag"])
+    with pytest.raises(ValueError):
+        decrypt_aes(result["ciphertext"], key, b"", result["tag"])
+
+
+# EncryptionWorker
+
+@pytest.fixture
+def queues():
+    return queue.Queue(), queue.Queue()
+
+
+def test_worker_encrypts_in_order(key, queues):
+    plaintext_queue, ciphertext_queue = queues
+    worker = EncryptionWorker(plaintext_queue, ciphertext_queue, key)
+    worker.start()
+
+    messages = [b"Hello", b"How are you?", b"Bye"]
+    for msg in messages:
+        plaintext_queue.put(msg)
+    worker.stop()
+
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+
+    nonces = set()
+    for msg in messages:
+        nonce, ciphertext, tag = ciphertext_queue.get(timeout=2)
+        assert decrypt_aes(ciphertext, key, nonce, tag) == msg
+        assert nonce not in nonces
+        nonces.add(nonce)
+
+    assert ciphertext_queue.empty()
+    assert worker.errors == []
+
+
+def test_worker_marks_items_done(key, queues):
+    plaintext_queue, ciphertext_queue = queues
+    worker = EncryptionWorker(plaintext_queue, ciphertext_queue, key)
+    worker.start()
+
+    plaintext_queue.put(b"one")
+    plaintext_queue.put(b"two")
+    plaintext_queue.join()  # would hang forever without task_done()
+
+    worker.stop()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+
+
+def test_worker_survives_bad_item(key, queues):
+    plaintext_queue, ciphertext_queue = queues
+    worker = EncryptionWorker(plaintext_queue, ciphertext_queue, key)
+    worker.start()
+
+    plaintext_queue.put("not bytes")
+    plaintext_queue.put(b"still works")
+    worker.stop()
+    worker.join(timeout=5)
+
+    assert not worker.is_alive()
+    assert len(worker.errors) == 1
+    assert isinstance(worker.errors[0], ValueError)
+
     nonce, ciphertext, tag = ciphertext_queue.get(timeout=2)
-
-    decrypted = decrypt_aes(
-        ciphertext, key, nonce, tag
-    )
-
-    assert decrypted == msg
-    assert nonce not in nonces
-    nonces.add(nonce)
-
-    print("Threaded message:", decrypted)
-
-print("EncryptionWorker test: Passed")
+    assert decrypt_aes(ciphertext, key, nonce, tag) == b"still works"
 
 
-# Test missing key
-try:
-    EncryptionWorker(plaintext_queue, ciphertext_queue, None)
-except ValueError:
-    print("Missing key test: Passed")
-else:
-    raise AssertionError("Missing key was accepted")
+def test_worker_is_daemon(key, queues):
+    assert EncryptionWorker(*queues, key).daemon
 
 
-# Test invalid key length
-try:
-    EncryptionWorker(plaintext_queue, ciphertext_queue, b"123")
-except ValueError:
-    print("Invalid key length test: Passed")
-else:
-    raise AssertionError("Invalid key length was accepted")
+def test_worker_accepts_bytearray_key(key, queues):
+    EncryptionWorker(*queues, bytearray(key))
 
 
-# Test omitted key argument
-try:
-    EncryptionWorker(plaintext_queue, ciphertext_queue)
-except TypeError:
-    print("Required key test: Passed")
-else:
-    raise AssertionError("Key argument was not required")
+@pytest.mark.parametrize("bad_key", [None, "0123456789abcdef", b"123"])
+def test_worker_rejects_bad_key(queues, bad_key):
+    with pytest.raises(ValueError):
+        EncryptionWorker(*queues, bad_key)
+
+
+def test_worker_requires_key_argument(queues):
+    with pytest.raises(ValueError):
+        EncryptionWorker(queue.Queue(), queue.Queue())
