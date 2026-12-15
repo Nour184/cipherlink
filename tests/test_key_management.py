@@ -1,0 +1,123 @@
+from src.access.key_management import KeyManager
+import os
+import stat
+import pytest
+from pathlib import Path
+
+valid_AES_key_sizes = {128, 192, 256}  # Valid AES key sizes in bytes
+
+class TestKeyManager:
+
+    @pytest.mark.parametrize("key_size", valid_AES_key_sizes)
+    def test_generate_aes_key_valid_size(self, key_size):
+        key = KeyManager.generate_aes_key(key_size)
+        assert isinstance(key, bytes)
+        key_size_bytes = (int)(key_size / 8)
+        assert len(key) == key_size_bytes
+    
+    @pytest.mark.parametrize("key_size", [0, 12])  # Invalid sizes
+    def test_generate_aes_key_invalid_size(self, key_size):
+        with pytest.raises(ValueError):
+            key = KeyManager.generate_aes_key(key_size)  # Invalid size
+
+    def test_generate_aes_key_uniqueness(self):
+        keys = {KeyManager.generate_aes_key(128) for _ in range(100)}
+        assert len(keys) == 100  # Ensure all generated keys are unique
+
+    @pytest.mark.parametrize("key_size", [2048, 2049])
+    def test_generate_assymetric_key_pair(self, key_size: int):
+        private_key, public_key = KeyManager.generate_rsa_key()
+        assert isinstance(private_key, bytes)
+        assert isinstance(public_key, bytes)
+
+        assert len(private_key) > 0
+        assert len(public_key) > 0
+
+    # ============ Test Key Storage and retrieval ===============
+
+    def test_save_and_load_aes_key(self, tmp_path: Path):
+        passphrase = "TarekWasHere"
+        key_name   = "Tarek"
+        key        = "KeyRecovered".encode('utf-8')
+        file_name  = key_name + ".skey.json"
+        file_path  = tmp_path / file_name
+        KeyManager.save_aes_key(key_name, key, passphrase, tmp_path)
+        assert file_path.exists()
+        with open(file_path, "rb") as f:
+            blob = f.read()
+        ciphertext = blob[48:]
+
+        assert ciphertext != key
+        recoverd_key = KeyManager.load_aes_key(key_name, passphrase, tmp_path)
+        assert key == recoverd_key 
+
+        with pytest.raises(ValueError):
+            KeyManager.load_aes_key(key_name, "wrong_password", tmp_path)
+
+    def test_save_and_load_rsa_keypair_with_passphrase(self, tmp_path: Path):
+        private_pem, public_pem = KeyManager.generate_rsa_key(2048)
+        passphrase = "StrongRsaPassword!"
+        key_name = "server_key"
+
+        priv_path, pub_path = KeyManager.save_rsa_keypair(
+            key_name, private_pem, public_pem, passphrase=passphrase, directory=tmp_path
+        )
+
+        assert priv_path == tmp_path / f"{key_name}_private.pem"
+        assert pub_path == tmp_path / f"{key_name}_public.pem"
+        assert priv_path.exists()
+        assert pub_path.exists()
+
+        # Verify private key is encrypted on disk and has 0600 permissions on POSIX
+        raw_priv_file = priv_path.read_bytes()
+        assert b"ENCRYPTED PRIVATE KEY" in raw_priv_file
+        assert raw_priv_file != private_pem
+        if os.name == "posix":
+            assert stat.S_IMODE(priv_path.stat().st_mode) == 0o600
+
+        # Round-trip recovery
+        recovered_priv = KeyManager.load_rsa_private_key(key_name, passphrase=passphrase, directory=tmp_path)
+        recovered_pub = KeyManager.load_rsa_public_key(key_name, directory=tmp_path)
+        assert recovered_priv == private_pem
+        assert recovered_pub == public_pem
+
+        # Wrong or missing passphrase must fail
+        with pytest.raises(ValueError):
+            KeyManager.load_rsa_private_key(key_name, passphrase="wrong_password", directory=tmp_path)
+        with pytest.raises(ValueError):
+            KeyManager.load_rsa_private_key(key_name, passphrase=None, directory=tmp_path)
+
+    def test_save_and_load_rsa_keypair_without_passphrase(self, tmp_path: Path):
+        private_pem, public_pem = KeyManager.generate_rsa_key(2048)
+        key_name = "unencrypted_key"
+
+        priv_path, pub_path = KeyManager.save_rsa_keypair(
+            key_name, private_pem, public_pem, passphrase=None, directory=tmp_path
+        )
+
+        assert priv_path.exists()
+        assert pub_path.exists()
+        assert KeyManager.load_rsa_private_key(key_name, passphrase=None, directory=tmp_path) == private_pem
+        assert KeyManager.load_rsa_public_key(key_name, directory=tmp_path) == public_pem
+
+    def test_rsa_key_storage_validation_and_missing(self, tmp_path: Path):
+        private_pem, public_pem = KeyManager.generate_rsa_key(2048)
+
+        # Invalid key names (path traversal)
+        with pytest.raises(ValueError):
+            KeyManager.save_rsa_keypair("../evil", private_pem, public_pem, directory=tmp_path)
+        with pytest.raises(ValueError):
+            KeyManager.load_rsa_private_key("../evil", directory=tmp_path)
+        with pytest.raises(ValueError):
+            KeyManager.load_rsa_public_key("../evil", directory=tmp_path)
+
+        # Empty string passphrase rejected
+        with pytest.raises(ValueError):
+            KeyManager.save_rsa_keypair("valid_name", private_pem, public_pem, passphrase="", directory=tmp_path)
+
+        # Missing key files raise FileNotFoundError
+        with pytest.raises(FileNotFoundError):
+            KeyManager.load_rsa_private_key("does_not_exist", directory=tmp_path)
+        with pytest.raises(FileNotFoundError):
+            KeyManager.load_rsa_public_key("does_not_exist", directory=tmp_path)
+
