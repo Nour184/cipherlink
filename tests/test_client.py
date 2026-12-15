@@ -74,6 +74,17 @@ def test_connection_refused():
     assert isinstance(error.value.__cause__, ConnectionRefusedError)
 
 
+def test_invalid_hostname_raises_connection_error():
+    with pytest.raises(ConnectionError, match="Could not connect"):
+        client.connect_to_server("a..b", 5000)
+
+
+@pytest.mark.parametrize("port", [-1, 0, 65536])
+def test_invalid_port_is_rejected(port):
+    with pytest.raises(ValueError, match="Port"):
+        client.connect_to_server(HOST, port)
+
+
 def test_exchange_sends_packet_and_returns_reply(start_peer):
     received = []
 
@@ -88,16 +99,18 @@ def test_exchange_sends_packet_and_returns_reply(start_peer):
     assert answer == {"type": "SERVER_MATE", "payload": {"sample": "reply"}}
 
 
-def test_current_server_refuses_client_and_disconnects():
+def test_server_refuses_packets_before_handshake():
     listener = server.create_server_socket(HOST, 0)
     address = listener.getsockname()
     stop_event = threading.Event()
     thread = threading.Thread(target=server.serve, args=(listener, stop_event), daemon=True)
     thread.start()
     try:
-        for msg_type in ("CLIENT_MATE", "KEY_EXCHANGE", "REQ_AUTH", "MSG"):
+        for msg_type in ("KEY_EXCHANGE", "REQ_AUTH", "MSG"):
             with client.connect_to_server(*address) as sock:
-                assert client.exchange_packet(sock, msg_type, {})["type"] == "CODE_RED"
+                reply = client.exchange_packet(sock, msg_type, {})
+                assert reply["type"] == "CODE_RED"
+                assert reply["payload"]["code"] == "INVALID_STATE"
                 with pytest.raises(ConnectionError):
                     receive_packet(sock)
     finally:

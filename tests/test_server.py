@@ -23,10 +23,17 @@ def _connect(address) -> socket.socket:
     return socket.create_connection(address, timeout=TEST_TIMEOUT)
 
 
+def _assert_rejected(client, code: str) -> None:
+    packet = receive_packet(client)
+    assert packet["type"] == "CODE_RED"
+    assert packet["payload"]["code"] == code
+    assert client.recv(1) == b""
+
+
 def _assert_server_still_works(address) -> None:
     with _connect(address) as client:
-        send_packet(client, "CLIENT_MATE", {})
-        assert receive_packet(client)["type"] == "CODE_RED"
+        send_packet(client, "MSG", {})
+        _assert_rejected(client, "INVALID_STATE")
 
 
 @pytest.fixture
@@ -72,12 +79,25 @@ def test_run_server_returns_and_closes_socket_when_stopped(monkeypatch):
     assert listener.fileno() == -1
 
 
-def test_every_packet_type_is_refused_and_connection_closed(server_address):
-    for msg_type in sorted(MSG_TYPES):
+@pytest.mark.parametrize("port", [-1, 65536])
+def test_invalid_port_is_rejected(port):
+    with pytest.raises(ValueError, match="Port"):
+        server.create_server_socket(HOST, port)
+
+
+def test_packets_before_client_mate_are_refused(server_address):
+    for msg_type in sorted(MSG_TYPES - {"CLIENT_MATE", "KILL_MATE", "CODE_RED"}):
         with _connect(server_address) as client:
             send_packet(client, msg_type, {})
-            assert receive_packet(client)["type"] == "CODE_RED"
+            _assert_rejected(client, "INVALID_STATE")
+
+
+def test_closing_packets_end_connection_without_reply(server_address):
+    for msg_type in ("KILL_MATE", "CODE_RED"):
+        with _connect(server_address) as client:
+            send_packet(client, msg_type, {})
             assert client.recv(1) == b""
+    _assert_server_still_works(server_address)
 
 
 def test_client_disconnects_do_not_stop_server(server_address):
@@ -99,7 +119,7 @@ def test_client_disconnects_do_not_stop_server(server_address):
 def test_malformed_packet_closes_client_but_not_server(server_address, raw):
     with _connect(server_address) as client:
         client.sendall(raw)
-        assert client.recv(1) == b""
+        _assert_rejected(client, "PROTOCOL_ERROR")
     _assert_server_still_works(server_address)
 
 

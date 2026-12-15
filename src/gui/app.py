@@ -117,6 +117,7 @@ class App:
 
     def __init__(self, root: tk.Tk):
         from .hash_tab import HashTab        # imported here to avoid circular imports
+        from .network_tab import NetworkTab
         from .rsa_tab import RsaTab
 
         self.root = root
@@ -140,6 +141,7 @@ class App:
         self.modules_tab = ModulesTab(self)
         self.rsa_tab = RsaTab(self)
         self.hash_tab = HashTab(self)
+        self.network_tab = NetworkTab(self)
         tabs = [
             (self.modules_tab, "Modules"),
             (PendingTab(self, "Block cipher (AES)", "src/ciphers/block_cipher.py"), "AES"),
@@ -147,7 +149,7 @@ class App:
             (self.hash_tab, "Hashing"),
             (PendingTab(self, "Key management", "src/access/key_management.py"), "Keys"),
             (PendingTab(self, "Authentication", "src/access/auth.py"), "Login"),
-            (PendingTab(self, "Secure network service", "src/network/server.py and client.py"), "Network"),
+            (self.network_tab, "Network"),
         ]
         for tab, name in tabs:
             self.notebook.add(tab.frame, text=f"  {name}  ")
