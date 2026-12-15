@@ -34,3 +34,8 @@ MSG_TYPES = {
 
 #*************************** Authentication Defaults ********************************** 
 SALT_SIZE = 16
+
+
+# Public key (RSA) - NIST SP 800-131A: RSA keys below 2048 bits are disallowed
+RSA_KEY_SIZE = 2048
+RSA_MIN_KEY_SIZE = 2048
