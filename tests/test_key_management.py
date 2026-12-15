@@ -172,4 +172,70 @@ class TestKeyManager:
         with pytest.raises(ValueError):
             KeyManager.delete_key("../evil", tmp_path)
 
+    # ============ Test Key Distribution ===============
+
+    def test_get_key_fingerprint(self):
+        priv1, pub1 = KeyManager.generate_rsa_key(2048)
+        _, pub2 = KeyManager.generate_rsa_key(2048)
+
+        fp1 = KeyManager.get_key_fingerprint(pub1)
+        fp1_from_priv = KeyManager.get_key_fingerprint(priv1)
+        fp2 = KeyManager.get_key_fingerprint(pub2)
+
+        assert len(fp1) == 64
+        assert fp1 == fp1_from_priv
+        assert fp1 != fp2
+
+    @pytest.mark.parametrize("key_size", [128, 192, 256])
+    def test_wrap_and_unwrap_session_key(self, key_size: int):
+        priv_pem, pub_pem = KeyManager.generate_rsa_key(2048)
+        session_key = KeyManager.generate_aes_key(key_size)
+
+        wrapped = KeyManager.wrap_session_key(session_key, pub_pem)
+        assert isinstance(wrapped, bytes)
+        assert wrapped != session_key
+
+        recovered = KeyManager.unwrap_session_key(wrapped, priv_pem)
+        assert recovered == session_key
+
+    def test_unwrap_session_key_with_encrypted_private_key(self, tmp_path: Path):
+        priv_pem, pub_pem = KeyManager.generate_rsa_key(2048)
+        passphrase = "ServerKeyPass!"
+        priv_path, _ = KeyManager.save_rsa_keypair(
+            "server", priv_pem, pub_pem, passphrase=passphrase, directory=tmp_path
+        )
+        encrypted_priv_pem = priv_path.read_bytes()
+
+        session_key = KeyManager.generate_aes_key(128)
+        wrapped = KeyManager.wrap_session_key(session_key, pub_pem)
+
+        assert KeyManager.unwrap_session_key(wrapped, encrypted_priv_pem, passphrase=passphrase) == session_key
+        with pytest.raises(ValueError):
+            KeyManager.unwrap_session_key(wrapped, encrypted_priv_pem, passphrase="wrong")
+
+    def test_wrap_and_unwrap_session_key_failures(self):
+        priv1, pub1 = KeyManager.generate_rsa_key(2048)
+        priv2, _ = KeyManager.generate_rsa_key(2048)
+        session_key = KeyManager.generate_aes_key(128)
+
+        # Invalid AES session key size
+        with pytest.raises(ValueError):
+            KeyManager.wrap_session_key(b"short", pub1)
+
+        wrapped = KeyManager.wrap_session_key(session_key, pub1)
+
+        # Wrong private key
+        with pytest.raises(ValueError):
+            KeyManager.unwrap_session_key(wrapped, priv2)
+
+        # Tampered ciphertext
+        tampered = bytes([wrapped[0] ^ 0xFF]) + wrapped[1:]
+        with pytest.raises(ValueError):
+            KeyManager.unwrap_session_key(tampered, priv1)
+
+        # Public key passed instead of private key
+        with pytest.raises(ValueError):
+            KeyManager.unwrap_session_key(wrapped, pub1)
+
+
 

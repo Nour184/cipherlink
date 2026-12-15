@@ -1,7 +1,7 @@
 from pathlib import Path
 from Crypto.PublicKey import RSA
 from Crypto.Hash import SHA256
-from Crypto.Cipher import AES
+from Crypto.Cipher import AES, PKCS1_OAEP
 from Crypto.Random import get_random_bytes
 from Crypto.Protocol.KDF import PBKDF2
 import os
@@ -236,5 +236,48 @@ class KeyManager:
                 path.unlink()
                 deleted = True
         return deleted
+
+    # ------------------=== Key Distribution ===------------------=
+    @classmethod
+    def get_key_fingerprint(cls, public_key_pem: bytes | str) -> str:
+        """Return the SHA-256 hex digest of the DER-encoded RSA public key."""
+        key = RSA.import_key(public_key_pem)
+        der = key.public_key().export_key(format="DER")
+        return SHA256.new(der).hexdigest()
+
+    @classmethod
+    def wrap_session_key(cls, session_key: bytes, recipient_public_key_pem: bytes | str) -> bytes:
+        """Encrypt an AES session key with the peer's RSA public key using RSA-OAEP (SHA-256).
+        Used by `client.py` before sending `KEY_EXCHANGE`.
+        """
+        if not isinstance(session_key, bytes) or len(session_key) not in (16, 24, 32):
+            raise ValueError("Invalid AES session key: must be 16, 24, or 32 bytes.")
+
+        pub_key = RSA.import_key(recipient_public_key_pem).public_key()
+        cipher = PKCS1_OAEP.new(pub_key, hashAlgo=SHA256)
+        return cipher.encrypt(session_key)
+
+    @classmethod
+    def unwrap_session_key(
+        cls,
+        wrapped_key: bytes,
+        private_key_pem: bytes | str,
+        passphrase: str | None = None,
+    ) -> bytes:
+        """Decrypt an RSA-OAEP (SHA-256) wrapped AES session key using the local RSA private key.
+        Used by `server.py` upon receiving `KEY_EXCHANGE`.
+        """
+        if not isinstance(wrapped_key, bytes) or not wrapped_key:
+            raise ValueError("Wrapped key must be non-empty bytes.")
+
+        priv_key = RSA.import_key(private_key_pem, passphrase=passphrase)
+        if not priv_key.has_private():
+            raise ValueError("Provided key does not contain a private component.")
+
+        cipher = PKCS1_OAEP.new(priv_key, hashAlgo=SHA256)
+        session_key = cipher.decrypt(wrapped_key)
+        if len(session_key) not in (16, 24, 32):
+            raise ValueError("Unwrapped session key has invalid AES key length.")
+        return session_key
 
 
