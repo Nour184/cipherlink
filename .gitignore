@@ -28,4 +28,4 @@ desktop.ini
 # Build / packaging artifacts
 build/
 dist/
-*.egg-info/
+**/keys/*

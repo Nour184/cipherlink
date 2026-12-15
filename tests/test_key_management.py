@@ -237,5 +237,56 @@ class TestKeyManager:
         with pytest.raises(ValueError):
             KeyManager.unwrap_session_key(wrapped, pub1)
 
+    # ============ Test Peer Trust Store (known_hosts) ===============
+
+    def test_trust_and_verify_peer_key(self, tmp_path: Path):
+        known_hosts = tmp_path / "known_hosts.json"
+        _, pub1 = KeyManager.generate_rsa_key(2048)
+        _, pub2 = KeyManager.generate_rsa_key(2048)
+        peer_id = "127.0.0.1:5000"
+
+        # Unknown peer before pinning
+        assert KeyManager.verify_peer_key(peer_id, pub1, known_hosts) == (False, "unknown")
+
+        # Trust peer key
+        entry = KeyManager.trust_peer_key(peer_id, pub1, known_hosts)
+        assert entry["fingerprint_sha256"] == KeyManager.get_key_fingerprint(pub1)
+        assert known_hosts.exists()
+
+        # Matching key is trusted
+        assert KeyManager.verify_peer_key(peer_id, pub1, known_hosts) == (True, "trusted")
+
+        # Different key for same peer triggers MITM mismatch
+        assert KeyManager.verify_peer_key(peer_id, pub2, known_hosts) == (False, "mismatch")
+
+    def test_list_and_remove_trusted_peers(self, tmp_path: Path):
+        known_hosts = tmp_path / "known_hosts.json"
+        _, pub1 = KeyManager.generate_rsa_key(2048)
+        _, pub2 = KeyManager.generate_rsa_key(2048)
+
+        assert KeyManager.list_trusted_peers(known_hosts) == {}
+
+        KeyManager.trust_peer_key("server-a", pub1, known_hosts)
+        KeyManager.trust_peer_key("server-b", pub2, known_hosts)
+
+        peers = KeyManager.list_trusted_peers(known_hosts)
+        assert set(peers.keys()) == {"server-a", "server-b"}
+
+        assert KeyManager.remove_trusted_peer("server-a", known_hosts) is True
+        assert KeyManager.remove_trusted_peer("server-a", known_hosts) is False
+        assert set(KeyManager.list_trusted_peers(known_hosts).keys()) == {"server-b"}
+
+    def test_peer_trust_validation(self, tmp_path: Path):
+        known_hosts = tmp_path / "known_hosts.json"
+        _, pub = KeyManager.generate_rsa_key(2048)
+
+        with pytest.raises(ValueError):
+            KeyManager.trust_peer_key("", pub, known_hosts)
+        with pytest.raises(ValueError):
+            KeyManager.verify_peer_key("   ", pub, known_hosts)
+        with pytest.raises(ValueError):
+            KeyManager.remove_trusted_peer("", known_hosts)
+
+
 
 

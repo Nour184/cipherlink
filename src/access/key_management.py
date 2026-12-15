@@ -4,10 +4,13 @@ from Crypto.Hash import SHA256
 from Crypto.Cipher import AES, PKCS1_OAEP
 from Crypto.Random import get_random_bytes
 from Crypto.Protocol.KDF import PBKDF2
+from datetime import datetime, timezone
+import hmac
+import json
 import os
 import re
 
-from src.constants import KEYS_DIR
+from src.constants import KEYS_DIR, KNOWN_HOSTS_PATH
 
 _VALID_FILENAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 def _is_valid_filename(name: str) -> bool:
@@ -279,5 +282,98 @@ class KeyManager:
         if len(session_key) not in (16, 24, 32):
             raise ValueError("Unwrapped session key has invalid AES key length.")
         return session_key
+
+    # ------------------=== Peer Trust Store (known_hosts) ===------------------=
+    @staticmethod
+    def _load_known_hosts(known_hosts_path: Path) -> dict:
+        if not known_hosts_path.exists():
+            return {}
+        raw = known_hosts_path.read_text(encoding="utf-8").strip()
+        if not raw:
+            return {}
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("Corrupted known_hosts file: expected JSON object.")
+        return data
+
+    @staticmethod
+    def _save_known_hosts(known_hosts_path: Path, data: dict) -> None:
+        known_hosts_path.parent.mkdir(parents=True, exist_ok=True)
+        known_hosts_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+    @classmethod
+    def trust_peer_key(
+        cls,
+        peer_id: str,
+        public_key_pem: bytes | str,
+        known_hosts_path: Path = KNOWN_HOSTS_PATH,
+    ) -> dict:
+        """Save/pin a peer's public key and SHA-256 fingerprint in `known_hosts.json`."""
+        if not isinstance(peer_id, str) or not peer_id.strip():
+            raise ValueError("peer_id must be a non-empty string.")
+
+        pub_key = RSA.import_key(public_key_pem).public_key()
+        normalized_pem = pub_key.export_key(format="PEM").decode("ascii")
+        fingerprint = cls.get_key_fingerprint(normalized_pem)
+
+        entry = {
+            "fingerprint_sha256": fingerprint,
+            "public_key_pem": normalized_pem,
+            "trusted_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+        known_hosts = cls._load_known_hosts(known_hosts_path)
+        known_hosts[peer_id] = entry
+        cls._save_known_hosts(known_hosts_path, known_hosts)
+        return entry
+
+    @classmethod
+    def verify_peer_key(
+        cls,
+        peer_id: str,
+        public_key_pem: bytes | str,
+        known_hosts_path: Path = KNOWN_HOSTS_PATH,
+    ) -> tuple[bool, str]:
+        """Compare a peer's presented public key against `known_hosts.json`.
+        Returns (True, "trusted") if matching, (False, "unknown") if unseen,
+        or (False, "mismatch") if the key changed (potential MITM).
+        """
+        if not isinstance(peer_id, str) or not peer_id.strip():
+            raise ValueError("peer_id must be a non-empty string.")
+
+        presented_fp = cls.get_key_fingerprint(public_key_pem)
+        known_hosts = cls._load_known_hosts(known_hosts_path)
+
+        entry = known_hosts.get(peer_id)
+        if entry is None:
+            return False, "unknown"
+
+        stored_fp = entry.get("fingerprint_sha256", "")
+        if hmac.compare_digest(stored_fp, presented_fp):
+            return True, "trusted"
+        return False, "mismatch"
+
+    @classmethod
+    def list_trusted_peers(cls, known_hosts_path: Path = KNOWN_HOSTS_PATH) -> dict:
+        """Return all entries currently stored in `known_hosts.json`."""
+        return cls._load_known_hosts(known_hosts_path)
+
+    @classmethod
+    def remove_trusted_peer(
+        cls,
+        peer_id: str,
+        known_hosts_path: Path = KNOWN_HOSTS_PATH,
+    ) -> bool:
+        """Remove a peer from `known_hosts.json`. Returns True if removed, False if not found."""
+        if not isinstance(peer_id, str) or not peer_id.strip():
+            raise ValueError("peer_id must be a non-empty string.")
+
+        known_hosts = cls._load_known_hosts(known_hosts_path)
+        if peer_id not in known_hosts:
+            return False
+
+        del known_hosts[peer_id]
+        cls._save_known_hosts(known_hosts_path, known_hosts)
+        return True
 
 
