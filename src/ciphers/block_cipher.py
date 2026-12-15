@@ -5,6 +5,7 @@ import threading
 
 from Crypto.Cipher import AES
 
+
 VALID_KEY_SIZES = (16, 24, 32)  # AES-128, AES-192, AES-256
 
 
@@ -48,9 +49,6 @@ def decrypt_aes(ciphertext: bytes, key: bytes, nonce: bytes, tag: bytes) -> byte
 
     if not nonce:
         raise ValueError("nonce must not be empty")
-    
-    
-
     cipher = AES.new(key, AES.MODE_EAX, nonce=nonce)
     return cipher.decrypt_and_verify(ciphertext, tag)
 
@@ -63,12 +61,13 @@ class EncryptionWorker(threading.Thread):
     so one bad item never kills the thread.
     """
 
-    def __init__(self, plaintext_queue: queue.Queue, ciphertext_queue: queue.Queue, key: bytes):
+    def __init__(self, plaintext_queue: queue.Queue, ciphertext_queue: queue.Queue, key: bytes | None = None):
         super().__init__(daemon=True)
-
-        self.key = _check_key(key)
+        if key is None:
+            raise ValueError("AES key is required")
         self.plaintext_queue = plaintext_queue
         self.ciphertext_queue = ciphertext_queue
+        self.key = _check_key(key)
         self.errors: list[Exception] = []
 
     def stop(self) -> None:

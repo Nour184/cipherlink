@@ -162,5 +162,5 @@ def test_worker_rejects_bad_key(queues, bad_key):
 
 
 def test_worker_requires_key_argument(queues):
-    with pytest.raises(TypeError):
-        EncryptionWorker(*queues)
+    with pytest.raises(ValueError):
+        EncryptionWorker(queue.Queue(), queue.Queue())
