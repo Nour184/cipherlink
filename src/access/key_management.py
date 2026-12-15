@@ -35,7 +35,7 @@ class KeyManager:
         """
         if key_size < 2048:
             raise ValueError("Weak RSA Key, choose values >= 2048")
-        key = RSA.generate(2048)
+        key = RSA.generate(key_size)
         private_pem = key.export_key()
         public_pem  = key.public_key().export_key()
 
@@ -62,6 +62,7 @@ class KeyManager:
         cipher = AES.new(kek, AES.MODE_EAX)
         ciphertext, tag = cipher.encrypt_and_digest(key)
     
+        directory.mkdir(parents=True, exist_ok=True)
         file_name = name+".skey.json"
         file_path = directory / file_name
         fd = os.open(file_path, os.O_WRONLY|os.O_CREAT|os.O_TRUNC, 0o600)

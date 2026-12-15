@@ -24,14 +24,18 @@ class TestKeyManager:
         keys = {KeyManager.generate_aes_key(128) for _ in range(100)}
         assert len(keys) == 100  # Ensure all generated keys are unique
 
-    @pytest.mark.parametrize("key_size", [2048, 2049])
+    @pytest.mark.parametrize("key_size", [2048, 3072])
     def test_generate_assymetric_key_pair(self, key_size: int):
-        private_key, public_key = KeyManager.generate_rsa_key()
+        private_key, public_key = KeyManager.generate_rsa_key(key_size)
         assert isinstance(private_key, bytes)
         assert isinstance(public_key, bytes)
 
         assert len(private_key) > 0
         assert len(public_key) > 0
+
+    def test_generate_rsa_key_invalid_size(self):
+        with pytest.raises(ValueError):
+            KeyManager.generate_rsa_key(1024)
 
     # ============ Test Key Storage and retrieval ===============
 
