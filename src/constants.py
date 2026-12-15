@@ -8,7 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 KEYSTORE_DIR = BASE_DIR / "keystore"
 KEYS_DIR = KEYSTORE_DIR / "keys"
 USERS_DB_PATH = KEYSTORE_DIR / "users.json"
-CERTS_DIR = KEYSTORE_DIR / "certs"
+CERTS_DIR = BASE_DIR / "keystore" / "certificates"
 KNOWN_HOSTS_PATH = KEYSTORE_DIR / "known_hosts.json"
 
 #****************************** Network configs ***********************************
