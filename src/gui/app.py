@@ -27,7 +27,7 @@ MODULES = [
     ("src.ciphers.public_key", "src/ciphers/public_key.py", "Public key cryptosystem (RSA)"),
     ("src.ciphers.hashing", "src/ciphers/hashing.py", "Hashing (SHA-256 / MD5)"),
     ("src.access.key_management", "src/access/key_management.py", "Key management"),
-    ("src.access.auth", "src/access/auth.py", "Authentication"),
+    ("src.access.auth", "src/access/auth/", "Authentication"),
     ("src.network.protocol", "src/network/protocol.py", "Packet protocol"),
     ("src.network.server", "src/network/server.py", "Secure server"),
     ("src.network.client", "src/network/client.py", "Secure client"),
@@ -35,15 +35,16 @@ MODULES = [
 
 
 def module_status(module_name: str) -> str:
-    """'ready' if the module defines at least one public function or class, 'empty' if not,
-    or 'error: ...' if importing it fails."""
+    """'ready' if the module (or, for a package, one of its submodules) defines at least one
+    public function or class, 'empty' if not, or 'error: ...' if importing it fails."""
     try:
         module = importlib.import_module(module_name)
     except Exception as exc:                       # noqa: BLE001 - shown in the table
         return f"error: {exc}"
     for name, obj in vars(module).items():
         if (not name.startswith("_") and (inspect.isfunction(obj) or inspect.isclass(obj))
-                and obj.__module__ == module.__name__):
+                and (obj.__module__ == module.__name__
+                     or obj.__module__.startswith(module.__name__ + "."))):
             return "ready"
     return "empty"
 

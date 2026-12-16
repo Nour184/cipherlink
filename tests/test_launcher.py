@@ -248,3 +248,10 @@ def test_login_tab_certificate_check(app, tmp_path):
     t.ca_path.set(str(tmp_path / "missing.pem"))
     t.check_certificate()
     assert "populate_certs.py" in app.errors[-1]
+
+
+def test_module_status_sees_package_submodules():
+    from src.gui.app import module_status
+
+    assert module_status("src.access.auth") == "ready"      # package that re-exports its submodules
+    assert module_status("src.ciphers.public_key") == "ready"
