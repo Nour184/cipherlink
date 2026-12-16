@@ -8,6 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 KEYSTORE_DIR = BASE_DIR / "keystore"
 KEYS_DIR = KEYSTORE_DIR / "keys"
 USERS_DB_PATH = KEYSTORE_DIR / "users.json"
+CERTS_DIR = BASE_DIR / "keystore" / "certificates"
 KNOWN_HOSTS_PATH = KEYSTORE_DIR / "known_hosts.json"
 
 #****************************** Network configs ***********************************
@@ -29,6 +30,11 @@ MSG_TYPES = {
 
 #**************************** Cryptographic Defaults ********************************
 """ (hashing, blk ciphers,...etc) constants """
+
+
+#*************************** Authentication Defaults ********************************** 
+SALT_SIZE = 16
+
 
 # Public key (RSA) - NIST SP 800-131A: RSA keys below 2048 bits are disallowed
 RSA_KEY_SIZE = 2048
