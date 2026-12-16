@@ -16,7 +16,7 @@ import inspect
 import queue
 import threading
 import tkinter as tk
-from tkinter import messagebox, scrolledtext, ttk
+from tkinter import messagebox, scrolledtext, simpledialog, ttk
 
 APP_TITLE = "CipherLink"
 PAD = {"padx": 6, "pady": 4}
@@ -72,6 +72,38 @@ def from_b64(value: str, what: str) -> bytes:
         raise ValueError(f"The {what} is not valid Base64 text.") from None
 
 
+def ask_text(app, prompt: str, secret: bool = False) -> str | None:
+    """Small input dialog. Returns None if the user pressed Cancel."""
+    return simpledialog.askstring(APP_TITLE, prompt, show="*" if secret else None, parent=app.root)
+
+
+def choose(app, title: str, options: list[str]) -> str | None:
+    """Modal dialog with a drop-down list. Returns the chosen option or None."""
+    if not options:
+        return None
+    win = tk.Toplevel(app.root)
+    win.title(title)
+    win.transient(app.root)
+    win.resizable(False, False)
+    value = tk.StringVar(value=options[0])
+    result: list[str] = []
+    ttk.Label(win, text=title).pack(anchor="w", padx=12, pady=(12, 4))
+    ttk.Combobox(win, textvariable=value, values=options, state="readonly", width=40).pack(padx=12, pady=4)
+
+    def ok(_event=None):
+        result.append(value.get())
+        win.destroy()
+
+    bar = ttk.Frame(win)
+    bar.pack(pady=(4, 12))
+    ttk.Button(bar, text="OK", command=ok).pack(side="left", padx=4)
+    ttk.Button(bar, text="Cancel", command=win.destroy).pack(side="left", padx=4)
+    win.bind("<Return>", ok)
+    win.grab_set()
+    app.root.wait_window(win)
+    return result[0] if result else None
+
+
 # ====================================================================== tabs
 class ModulesTab:
     """Overview: which modules are implemented so far."""
@@ -116,7 +148,10 @@ class App:
     """Main window: a notebook with one tab per module, and a status bar."""
 
     def __init__(self, root: tk.Tk):
-        from .hash_tab import HashTab        # imported here to avoid circular imports
+        from .aes_tab import AesTab          # imported here to avoid circular imports
+        from .hash_tab import HashTab
+        from .keys_tab import KeysTab
+        from .login_tab import LoginTab
         from .rsa_tab import RsaTab
 
         self.root = root
@@ -138,15 +173,18 @@ class App:
                   padding=(6, 2)).pack(fill="x", side="bottom", padx=8, pady=6)
 
         self.modules_tab = ModulesTab(self)
+        self.aes_tab = AesTab(self)
         self.rsa_tab = RsaTab(self)
         self.hash_tab = HashTab(self)
+        self.keys_tab = KeysTab(self)
+        self.login_tab = LoginTab(self)
         tabs = [
             (self.modules_tab, "Modules"),
-            (PendingTab(self, "Block cipher (AES)", "src/ciphers/block_cipher.py"), "AES"),
+            (self.aes_tab, "AES"),
             (self.rsa_tab, "RSA"),
             (self.hash_tab, "Hashing"),
-            (PendingTab(self, "Key management", "src/access/key_management.py"), "Keys"),
-            (PendingTab(self, "Authentication", "src/access/auth.py"), "Login"),
+            (self.keys_tab, "Keys"),
+            (self.login_tab, "Login"),
             (PendingTab(self, "Secure network service", "src/network/server.py and client.py"), "Network"),
         ]
         for tab, name in tabs:

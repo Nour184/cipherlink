@@ -1,19 +1,18 @@
 """Hashing tab: user story "verify the integrity of my received messages".
 
-Uses compute_hash / verify_hash from src/ciphers/hashing.py.
+Uses compute_hash / verify_hash / compute_file_hash from src/ciphers/hashing.py.
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from src.ciphers.hashing import compute_hash, verify_hash
+from src.ciphers.hashing import compute_file_hash, compute_hash, verify_hash
 
 from .app import PAD, get_text, text_widget
-
-MAX_FILE_SIZE = 200 * 1024 * 1024          # the hashing module reads the whole file into memory
 
 
 class HashTab:
@@ -52,35 +51,36 @@ class HashTab:
         self.result.grid(row=7, column=1, columnspan=2, sticky="w", **PAD)
         f.rowconfigure(1, weight=1)
 
-    def _show(self, data: bytes, source: str) -> None:
+    def _show(self, sha: str, md5: str, source: str, data: bytes | None = None) -> None:
         self.data = data
-        self.sha.set(compute_hash(data, "SHA-256"))
-        self.md5.set(compute_hash(data, "MD5"))
+        self.sha.set(sha)
+        self.md5.set(md5)
         self.source.set(source)
         self.result.configure(text="")
 
     def hash_text(self) -> None:
-        self._show(get_text(self.input).encode("utf-8"), "(hashed: the text above)")
+        data = get_text(self.input).encode("utf-8")
+        self._show(compute_hash(data, "SHA-256"), compute_hash(data, "MD5"), "(hashed: the text above)", data)
         self.app.set_status("Hashed the message")
 
     def hash_file(self) -> None:
         path = filedialog.askopenfilename(title="File to hash")
         if not path:
             return
-        if os.path.getsize(path) > MAX_FILE_SIZE:
-            return self.app.error("File is too large to hash here (limit 200 MB).")
 
-        def work() -> bytes:
-            with open(path, "rb") as fh:
-                return fh.read()
+        def work() -> tuple[str, str]:          # read in chunks: works for files of any size
+            return compute_file_hash(path, algorithm="SHA-256"), compute_file_hash(path, algorithm="MD5")
 
         name = os.path.basename(path)
-        self.app.run_bg(work, lambda data: (self._show(data, f"(hashed: {name})"),
-                                            self.app.set_status(f"Hashed {name}")), "Hashing file...")
+        self.app.run_bg(work, lambda digests: (self._show(*digests, f"(hashed: {name})"),
+                                               self.app.set_status(f"Hashed {name}")), "Hashing file...")
 
     def compare(self) -> None:
-        if self.data is None:
+        if not self.sha.get():
             self.hash_text()
-        ok = verify_hash(self.data, self.expected.get(), "SHA-256")
+        if self.data is not None:                    # text: let the hashing module re-check the data
+            ok = verify_hash(self.data, self.expected.get(), "SHA-256")
+        else:                                        # file: compare the digests in constant time
+            ok = hmac.compare_digest(self.sha.get(), self.expected.get().strip().lower())
         self.result.configure(text="MATCH: data is intact" if ok else "MISMATCH: data was modified!",
                               style="Good.TLabel" if ok else "Bad.TLabel")

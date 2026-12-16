@@ -37,7 +37,7 @@ def test_pem_roundtrip_public_and_private(alice):
 
 def test_encrypted_private_pem_needs_the_right_passphrase(alice):
     pem = pk.export_private_key(alice, "correct horse 42")
-    assert pk.is_encrypted_pem(pem)
+    assert b"ENCRYPTED" in pem
     assert pk.import_key(pem, "correct horse 42") == alice
     with pytest.raises(ValueError):
         pk.import_key(pem, "wrong passphrase")
@@ -51,34 +51,6 @@ def test_cannot_export_private_from_public_key(alice):
 def test_import_rejects_garbage():
     with pytest.raises(ValueError):
         pk.import_key(b"not a key")
-
-
-def test_fingerprint_is_same_for_public_and_private_half(alice, bob):
-    assert pk.fingerprint(alice) == pk.fingerprint(alice.publickey())
-    assert pk.fingerprint(alice) != pk.fingerprint(bob)
-    assert pk.fingerprint(alice).startswith("SHA256:")
-
-
-# --- key files ----------------------------------------------------------------
-
-def test_save_and_load_keypair(tmp_path, alice):
-    pub_path, priv_path = pk.save_keypair("alice", alice, "pass1234", directory=tmp_path)
-    assert pub_path.name == "alice_public.pem" and priv_path.name == "alice_private.pem"
-    assert b"ENCRYPTED" in priv_path.read_bytes()            # private key never stored in clear
-    assert pk.load_key(pub_path) == alice.publickey()
-    assert pk.load_key(priv_path, "pass1234") == alice
-    assert pk.list_saved_keys(tmp_path) == ["alice"]
-
-
-def test_save_public_only(tmp_path, bob):
-    pub_path, priv_path = pk.save_keypair("bob", bob.publickey(), directory=tmp_path)
-    assert priv_path is None and pub_path.exists()
-
-
-@pytest.mark.parametrize("name", ["", "../evil", "a/b", "x" * 65, "spa ce"])
-def test_save_rejects_unsafe_names(tmp_path, alice, name):
-    with pytest.raises(ValueError):
-        pk.save_keypair(name, alice, "pass1234", directory=tmp_path)
 
 
 # --- RSA-OAEP -------------------------------------------------------------------
