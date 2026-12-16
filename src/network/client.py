@@ -4,6 +4,7 @@ from typing import Any
 
 from Crypto.PublicKey.RSA import RsaKey
 
+from src.access.key_management import KeyManager
 from src.ciphers.public_key import import_key, rsa_encrypt, verify
 from src.constants import DEFAULT_HOST, DEFAULT_PORT, RSA_MIN_KEY_SIZE, SOCKET_TIMEOUT
 from src.network.protocol import decode_base64, encode_base64, receive_packet, send_packet
@@ -76,8 +77,8 @@ def verify_server_certificate(server_cert: dict[str, Any], ca_public_key_pem: by
     except ImportError as exc:
         raise SessionError("CERT_ERROR", "Certificate verification is not available") from exc
     try:
-        is_valid, _ = verify_certificate(server_cert, ca_public_key_pem, expected_subject=SERVER_SUBJECT)
-    except (KeyError, TypeError, ValueError) as exc:
+        is_valid, _ = verify_certificate(server_cert, ca_public_key_pem, SERVER_SUBJECT)
+    except (KeyError, ValueError) as exc:
         raise SessionError("CERT_ERROR", "Invalid server certificate") from exc
     if is_valid is not True:
         raise SessionError("CERT_ERROR", "Invalid server certificate")
@@ -107,7 +108,7 @@ def perform_handshake(server_socket: socket.socket, ca_public_key_pem: bytes) ->
             server_socket, "CLIENT_MATE", {"nonce_b64": encode_base64(client_nonce)}, "SERVER_MATE")
         server_public_key = verify_server_identity(server_mate, client_nonce, ca_public_key_pem)
 
-        session_key = os.urandom(SESSION_KEY_SIZE)
+        session_key = KeyManager.generate_aes_key(SESSION_KEY_SIZE * 8)
         encrypted_key = rsa_encrypt(server_public_key, session_key)
         key_ack = request_reply(
             server_socket, "KEY_EXCHANGE", {"enc_session_key_b64": encode_base64(encrypted_key)}, "KEY_ACK")

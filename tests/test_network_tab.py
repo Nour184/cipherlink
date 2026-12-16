@@ -1,5 +1,5 @@
-import functools
 import gc
+import shutil
 import socket
 import threading
 import time
@@ -9,23 +9,28 @@ import pytest
 tk = pytest.importorskip("tkinter")
 
 from test_auth_integration import PASSWORD, user_store
+from test_real_secure_session import identity_dir, other_identity_dir
 
 from src.access import auth
-from src.ciphers.public_key import export_public_key, generate_keypair
 from src.constants import MAX_PACKET_SIZE
 from src.gui import app as gui
 from src.gui import network_tab
-from src.network import client, server
+from src.network import client
 
 HOST = "127.0.0.1"
 TEST_TIMEOUT = 8
+WINDOW_ATTEMPTS = 10
 
 
 @pytest.fixture(scope="module")
 def root():
-    try:
-        window = tk.Tk()
-    except tk.TclError:
+    for _ in range(WINDOW_ATTEMPTS):
+        try:
+            window = tk.Tk()
+            break
+        except tk.TclError:
+            time.sleep(0.2)
+    else:
         pytest.skip("no display available")
     window.withdraw()
     yield window
@@ -34,7 +39,15 @@ def root():
 
 
 @pytest.fixture
-def app(root):
+def certs_dir(monkeypatch, tmp_path, identity_dir):
+    directory = tmp_path / "certificates"
+    shutil.copytree(identity_dir, directory)
+    monkeypatch.setattr(network_tab, "CERTS_DIR", directory)
+    return directory
+
+
+@pytest.fixture
+def app(root, certs_dir):
     application = gui.App(root)
     application.errors = []
     application.error = lambda exc: application.errors.append(str(exc))
@@ -51,27 +64,9 @@ def tab(app):
     return app.network_tab
 
 
-@pytest.fixture(scope="module")
-def key_pair():
-    return generate_keypair()
-
-
 @pytest.fixture
-def ca_file(tmp_path, key_pair):
-    path = tmp_path / "ca_public.pem"
-    path.write_bytes(export_public_key(key_pair))
-    return str(path)
-
-
-@pytest.fixture
-def trusted_server(monkeypatch, key_pair, user_store):
-    certificate = {"public_key_pem": export_public_key(key_pair).decode()}
-    monkeypatch.setattr(
-        auth, "verify_certificate",
-        lambda cert, ca_public_key_pem, expected_subject=None: (cert == certificate, "checked by test"),
-        raising=False)
-    monkeypatch.setattr(
-        network_tab, "serve", functools.partial(server.serve, server_key=key_pair, server_cert=certificate))
+def ca_file(certs_dir):
+    return str(certs_dir / "ca_public.pem")
 
 
 def _free_port() -> str:
@@ -155,7 +150,7 @@ def test_server_starts_once_and_can_restart(app, tab):
         _start_server(tab)
         thread = tab.server_thread
         assert not _enabled(tab.start_button)
-        assert "will be refused" in _log(tab)
+        assert "with a verified certificate" in _log(tab)
         tab.start_server()
         assert tab.server_thread is thread
 
@@ -203,15 +198,78 @@ def test_refused_connection_leaves_client_disconnected(app, tab, ca_file):
     _assert_not_connected(tab)
 
 
-def test_real_server_without_certificate_refuses_login(app, tab, ca_file):
+def test_valid_identity_is_shown_and_ca_key_is_filled_in(tab, ca_file):
+    assert tab.identity_label["text"] == "Server certificate: valid"
+    assert str(tab.identity_label["style"]) == "Good.TLabel"
+    assert tab.ca_path.get() == ca_file
+
+
+def test_browse_selects_another_ca_key(monkeypatch, tab):
+    monkeypatch.setattr(network_tab.filedialog, "askopenfilename", lambda **_: "other_ca.pem")
+    tab.choose_ca_key()
     _start_server(tab)
-    _submit(tab, ca_file, tab.login_button)
+    assert tab.ca_path.get() == "other_ca.pem"
+
+
+@pytest.mark.parametrize("problem, message", [
+    ("missing files", "populate_certs.py"),
+    ("missing private key", "populate_certs.py"),
+    ("unreadable certificate", "could not be read"),
+    ("unreadable private key", "could not be read"),
+    ("altered certificate", "Invalid CA signature"),
+    ("other CA", "Invalid CA signature"),
+    ("other private key", "does not match"),
+])
+def test_server_does_not_start_without_valid_identity(app, certs_dir, other_identity_dir, problem, message):
+    certificate = certs_dir / "server_cert.json"
+    private_key = certs_dir / "server_private.pem"
+    if problem == "missing files":
+        shutil.rmtree(certs_dir)
+    elif problem == "missing private key":
+        private_key.unlink()
+    elif problem == "unreadable certificate":
+        certificate.write_text("{broken")
+    elif problem == "unreadable private key":
+        private_key.write_text("not a key")
+    elif problem == "altered certificate":
+        certificate.write_text(certificate.read_text().replace("CipherLink-Local-CA", "Another-CA"))
+    elif problem == "other CA":
+        shutil.copy(other_identity_dir / "ca_public.pem", certs_dir)
+    elif problem == "other private key":
+        shutil.copy(other_identity_dir / "server_private.pem", certs_dir)
+
+    tab = network_tab.NetworkTab(app)
+    tab.server_port.set(_free_port())
+    tab.start_button.invoke()
+    assert message in tab.identity_label["text"]
+    assert str(tab.identity_label["style"]) == "Bad.TLabel"
+    assert tab.ca_path.get() == ("" if problem == "missing files" else str(certs_dir / "ca_public.pem"))
+    assert message in app.errors[-1]
+    assert tab.server_thread is None
+    assert tab.server_state == "Stopped"
+    assert "started" not in _log(tab)
+
+
+def test_server_starts_after_identity_is_created(app, certs_dir, identity_dir):
+    shutil.rmtree(certs_dir)
+    tab = network_tab.NetworkTab(app)
+    shutil.copytree(identity_dir, certs_dir)
+    _start_server(tab)
+    assert tab.identity_label["text"] == "Server certificate: valid"
+    assert tab.ca_path.get() == str(certs_dir / "ca_public.pem")
+    tab.frame.destroy()
+    assert not tab.server_thread.is_alive()
+
+
+def test_untrusted_ca_refuses_login(app, tab, user_store, other_identity_dir):
+    _start_server(tab)
+    _submit(tab, str(other_identity_dir / "ca_public.pem"), tab.login_button)
     assert "CERT_ERROR" in app.errors[-1]
     assert "accepted" not in _log(tab)
     _assert_not_connected(tab)
 
 
-def test_missing_verification_function_refuses_login(monkeypatch, app, tab, ca_file, trusted_server):
+def test_missing_verification_function_refuses_login(monkeypatch, app, tab, ca_file, user_store):
     monkeypatch.delattr(auth, "verify_certificate")
     _start_server(tab)
     _submit(tab, ca_file, tab.login_button)
@@ -219,7 +277,7 @@ def test_missing_verification_function_refuses_login(monkeypatch, app, tab, ca_f
     _assert_not_connected(tab)
 
 
-def test_wrong_password_is_refused(app, tab, ca_file, trusted_server):
+def test_wrong_password_is_refused(app, tab, ca_file, user_store):
     _start_server(tab)
     _submit(tab, ca_file, tab.login_button, password="wrong password")
     assert "AUTH_ERROR" in app.errors[-1]
@@ -227,7 +285,7 @@ def test_wrong_password_is_refused(app, tab, ca_file, trusted_server):
     _assert_not_connected(tab)
 
 
-def test_login_messages_and_disconnect(app, tab, ca_file, trusted_server):
+def test_login_messages_and_disconnect(app, tab, ca_file, user_store):
     _start_server(tab)
     for button, username in [(tab.register_button, " bob "), (tab.login_button, "alice")]:
         _submit(tab, ca_file, button, username)
@@ -250,7 +308,7 @@ def test_login_messages_and_disconnect(app, tab, ca_file, trusted_server):
     assert app.errors == []
 
 
-def test_message_errors_keep_or_close_session(app, tab, ca_file, trusted_server):
+def test_message_errors_keep_or_close_session(app, tab, ca_file, user_store):
     _start_server(tab)
     _submit(tab, ca_file, tab.login_button)
     session_socket = tab.session[0]
@@ -272,7 +330,7 @@ def test_message_errors_keep_or_close_session(app, tab, ca_file, trusted_server)
     _assert_not_connected(tab)
 
 
-def test_closing_window_releases_resources(app, tab, ca_file, trusted_server):
+def test_closing_window_releases_resources(app, tab, ca_file, user_store):
     _start_server(tab)
     _submit(tab, ca_file, tab.login_button)
     session_socket = tab.session[0]

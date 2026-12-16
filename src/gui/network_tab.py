@@ -1,13 +1,19 @@
 import errno
+import json
 import socket
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
+from typing import Any
 
+from Crypto.PublicKey.RSA import RsaKey
+
+from src.access.auth import verify_certificate
+from src.access.key_management import KeyManager
 from src.ciphers.public_key import export_public_key, import_key
-from src.constants import DEFAULT_HOST, DEFAULT_PORT, KEYS_DIR
-from src.network.client import SessionError, close_session, open_user_session, send_message
+from src.constants import CERTS_DIR, DEFAULT_HOST, DEFAULT_PORT
+from src.network.client import SERVER_SUBJECT, SessionError, close_session, open_user_session, send_message
 from src.network.secure_payload import PayloadFormatError
 from src.network.server import create_server_socket, serve
 
@@ -15,10 +21,8 @@ from .app import PAD, text_widget
 
 MAX_LOG_LINE = 2000
 CLOSE_WAIT_SECONDS = 1.0
-SERVER_IDENTITY_MISSING = "Server certificate: not available. Secure sessions will be refused."
 ERROR_MESSAGES = {
-    "CERT_ERROR": "The server could not be verified, or certificate support is not available. "
-                  "No username or password was sent.",
+    "CERT_ERROR": "The server could not be verified. No username or password was sent.",
     "KEY_ERROR": "The session key could not be exchanged.",
     "AUTH_ERROR": "Authentication was refused, or it is not available on the server.",
     "INVALID_STATE": "The client and server are at different steps. Connect again.",
@@ -34,6 +38,24 @@ def read_address(host: str, port: str) -> tuple[str, int]:
     if not port.strip().isdecimal() or not 1 <= int(port) <= 65535:
         raise ValueError("The port must be a number between 1 and 65535.")
     return host, int(port)
+
+
+def load_server_identity() -> tuple[RsaKey, dict[str, Any]]:
+    try:
+        server_key = KeyManager.import_rsa_key(KeyManager.load_rsa_private_key("server", directory=CERTS_DIR))
+        server_cert = json.loads((CERTS_DIR / "server_cert.json").read_text(encoding="utf-8"))
+        ca_public_key = KeyManager.load_rsa_public_key("ca", directory=CERTS_DIR)
+    except FileNotFoundError:
+        raise ValueError("not available. Run: python scripts/populate_certs.py") from None
+    except (OSError, ValueError, IndexError, TypeError):
+        raise ValueError("not usable. A certificate or key file could not be read.") from None
+
+    is_valid, reason = verify_certificate(server_cert, ca_public_key, SERVER_SUBJECT)
+    if not is_valid:
+        raise ValueError(f"not valid. {reason}")
+    if import_key(server_cert["public_key_pem"]) != server_key.public_key():
+        raise ValueError("not valid. It does not match the server private key.")
+    return server_key, server_cert
 
 
 def read_ca_public_key(path: str) -> bytes:
@@ -88,6 +110,7 @@ class NetworkTab:
         self.build_client_section()
         self.build_message_section()
         self.build_log_section()
+        self.show_initial_identity()
         self.frame.bind("<Destroy>", self.close)
         self.update_controls()
 
@@ -104,8 +127,8 @@ class NetworkTab:
         self.stop_button = ttk.Button(section, text="Stop Server", command=self.stop_server)
         self.stop_button.grid(row=0, column=5, **PAD)
         ttk.Label(section, textvariable=self.server_status).grid(row=0, column=6, sticky="w", **PAD)
-        ttk.Label(section, text=SERVER_IDENTITY_MISSING, style="Bad.TLabel").grid(
-            row=1, column=0, columnspan=7, sticky="w", **PAD)
+        self.identity_label = ttk.Label(section)
+        self.identity_label.grid(row=1, column=0, columnspan=7, sticky="w", **PAD)
 
     def build_client_section(self) -> None:
         section = ttk.LabelFrame(self.frame, text="Client and authentication")
@@ -195,11 +218,30 @@ class NetworkTab:
         if not self.closed:
             func(*args)
 
+    def refresh_server_identity(self) -> tuple[RsaKey, dict[str, Any]]:
+        ca_path = CERTS_DIR / "ca_public.pem"
+        if not self.ca_path.get().strip() and ca_path.is_file():
+            self.ca_path.set(str(ca_path))
+        try:
+            identity = load_server_identity()
+        except ValueError as exc:
+            self.identity_label.configure(text=f"Server certificate: {exc}", style="Bad.TLabel")
+            raise ValueError(f"The server certificate is {exc}") from None
+        self.identity_label.configure(text="Server certificate: valid", style="Good.TLabel")
+        return identity
+
+    def show_initial_identity(self) -> None:
+        try:
+            self.refresh_server_identity()
+        except ValueError:
+            pass
+
     def start_server(self) -> None:
         if self.closed or self.server_state != "Stopped":
             return
         try:
             host, port = read_address(self.server_host.get(), self.server_port.get())
+            server_key, server_cert = self.refresh_server_identity()
         except ValueError as exc:
             self.app.error(exc)
             return
@@ -207,15 +249,16 @@ class NetworkTab:
         self.update_controls()
         self.stop_event = threading.Event()
         self.server_thread = threading.Thread(
-            target=self.run_server, args=(host, port, self.stop_event), daemon=True)
+            target=self.run_server, args=(host, port, self.stop_event, server_key, server_cert), daemon=True)
         self.server_thread.start()
 
-    def run_server(self, host: str, port: int, stop_event: threading.Event) -> None:
+    def run_server(self, host: str, port: int, stop_event: threading.Event, server_key: RsaKey,
+                   server_cert: dict[str, Any]) -> None:
         error = None
         try:
             server_socket = create_server_socket(host, port)
             self.app.call_in_ui(self.call_if_open, self.show_server_running, host, port)
-            serve(server_socket, stop_event, on_message=self.receive_client_message)
+            serve(server_socket, stop_event, server_key, server_cert, self.receive_client_message)
         except Exception as exc:
             error = exc
         self.app.call_in_ui(self.call_if_open, self.show_server_stopped, error)
@@ -227,7 +270,7 @@ class NetworkTab:
     def show_server_running(self, host: str, port: int) -> None:
         self.server_state = f"Running on {host}:{port}"
         self.update_controls()
-        self.add_log(f"Server started on {host}:{port} without a certificate. Secure sessions will be refused.")
+        self.add_log(f"Server started on {host}:{port} with a verified certificate.")
 
     def show_server_stopped(self, error: Exception | None) -> None:
         self.server_state = "Stopped"
@@ -247,7 +290,7 @@ class NetworkTab:
         self.stop_event.set()
 
     def choose_ca_key(self) -> None:
-        path = filedialog.askopenfilename(title="Trusted CA public key", initialdir=KEYS_DIR,
+        path = filedialog.askopenfilename(title="Trusted CA public key", initialdir=CERTS_DIR,
                                           filetypes=[("PEM key", "*.pem"), ("All files", "*")])
         if path:
             self.ca_path.set(path)
