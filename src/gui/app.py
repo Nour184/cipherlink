@@ -153,6 +153,7 @@ class App:
         from .hash_tab import HashTab
         from .keys_tab import KeysTab
         from .login_tab import LoginTab
+        from .network_tab import NetworkTab
         from .rsa_tab import RsaTab
 
         self.root = root
@@ -179,6 +180,7 @@ class App:
         self.hash_tab = HashTab(self)
         self.keys_tab = KeysTab(self)
         self.login_tab = LoginTab(self)
+        self.network_tab = NetworkTab(self)
         tabs = [
             (self.modules_tab, "Modules"),
             (self.aes_tab, "AES"),
@@ -186,7 +188,7 @@ class App:
             (self.hash_tab, "Hashing"),
             (self.keys_tab, "Keys"),
             (self.login_tab, "Login"),
-            (PendingTab(self, "Secure network service", "src/network/server.py and client.py"), "Network"),
+            (self.network_tab, "Network"),
         ]
         for tab, name in tabs:
             self.notebook.add(tab.frame, text=f"  {name}  ")
