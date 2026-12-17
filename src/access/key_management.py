@@ -1,7 +1,7 @@
 from pathlib import Path
 from Crypto.PublicKey import RSA
 from Crypto.Hash import SHA256
-from Crypto.Cipher import AES, PKCS1_OAEP
+from Crypto.Cipher import AES
 from Crypto.Random import get_random_bytes
 from Crypto.Protocol.KDF import PBKDF2
 from datetime import datetime, timezone
@@ -10,6 +10,7 @@ import json
 import os
 import re
 
+from src.ciphers.public_key import rsa_decrypt, rsa_encrypt
 from src.constants import KEYS_DIR, KNOWN_HOSTS_PATH
 
 _VALID_FILENAME = re.compile(r"^[a-zA-Z0-9_-]+$")
@@ -265,8 +266,7 @@ class KeyManager:
             raise ValueError("Invalid AES session key: must be 16, 24, or 32 bytes.")
 
         pub_key = RSA.import_key(recipient_public_key_pem).public_key()
-        cipher = PKCS1_OAEP.new(pub_key, hashAlgo=SHA256)
-        return cipher.encrypt(session_key)
+        return rsa_encrypt(pub_key, session_key)
 
     @classmethod
     def unwrap_session_key(
@@ -285,8 +285,7 @@ class KeyManager:
         if not priv_key.has_private():
             raise ValueError("Provided key does not contain a private component.")
 
-        cipher = PKCS1_OAEP.new(priv_key, hashAlgo=SHA256)
-        session_key = cipher.decrypt(wrapped_key)
+        session_key = rsa_decrypt(priv_key, wrapped_key)
         if len(session_key) not in (16, 24, 32):
             raise ValueError("Unwrapped session key has invalid AES key length.")
         return session_key
