@@ -16,7 +16,7 @@ import inspect
 import queue
 import threading
 import tkinter as tk
-from tkinter import messagebox, scrolledtext, ttk
+from tkinter import messagebox, scrolledtext, simpledialog, ttk
 
 APP_TITLE = "CipherLink"
 PAD = {"padx": 6, "pady": 4}
@@ -27,7 +27,7 @@ MODULES = [
     ("src.ciphers.public_key", "src/ciphers/public_key.py", "Public key cryptosystem (RSA)"),
     ("src.ciphers.hashing", "src/ciphers/hashing.py", "Hashing (SHA-256 / MD5)"),
     ("src.access.key_management", "src/access/key_management.py", "Key management"),
-    ("src.access.auth", "src/access/auth.py", "Authentication"),
+    ("src.access.auth", "src/access/auth/", "Authentication"),
     ("src.network.protocol", "src/network/protocol.py", "Packet protocol"),
     ("src.network.server", "src/network/server.py", "Secure server"),
     ("src.network.client", "src/network/client.py", "Secure client"),
@@ -35,15 +35,16 @@ MODULES = [
 
 
 def module_status(module_name: str) -> str:
-    """'ready' if the module defines at least one public function or class, 'empty' if not,
-    or 'error: ...' if importing it fails."""
+    """'ready' if the module (or, for a package, one of its submodules) defines at least one
+    public function or class, 'empty' if not, or 'error: ...' if importing it fails."""
     try:
         module = importlib.import_module(module_name)
     except Exception as exc:                       # noqa: BLE001 - shown in the table
         return f"error: {exc}"
     for name, obj in vars(module).items():
         if (not name.startswith("_") and (inspect.isfunction(obj) or inspect.isclass(obj))
-                and obj.__module__ == module.__name__):
+                and (obj.__module__ == module.__name__
+                     or obj.__module__.startswith(module.__name__ + "."))):
             return "ready"
     return "empty"
 
@@ -70,6 +71,38 @@ def from_b64(value: str, what: str) -> bytes:
         return base64.b64decode(value.strip(), validate=True)
     except (binascii.Error, ValueError):
         raise ValueError(f"The {what} is not valid Base64 text.") from None
+
+
+def ask_text(app, prompt: str, secret: bool = False) -> str | None:
+    """Small input dialog. Returns None if the user pressed Cancel."""
+    return simpledialog.askstring(APP_TITLE, prompt, show="*" if secret else None, parent=app.root)
+
+
+def choose(app, title: str, options: list[str]) -> str | None:
+    """Modal dialog with a drop-down list. Returns the chosen option or None."""
+    if not options:
+        return None
+    win = tk.Toplevel(app.root)
+    win.title(title)
+    win.transient(app.root)
+    win.resizable(False, False)
+    value = tk.StringVar(value=options[0])
+    result: list[str] = []
+    ttk.Label(win, text=title).pack(anchor="w", padx=12, pady=(12, 4))
+    ttk.Combobox(win, textvariable=value, values=options, state="readonly", width=40).pack(padx=12, pady=4)
+
+    def ok(_event=None):
+        result.append(value.get())
+        win.destroy()
+
+    bar = ttk.Frame(win)
+    bar.pack(pady=(4, 12))
+    ttk.Button(bar, text="OK", command=ok).pack(side="left", padx=4)
+    ttk.Button(bar, text="Cancel", command=win.destroy).pack(side="left", padx=4)
+    win.bind("<Return>", ok)
+    win.grab_set()
+    app.root.wait_window(win)
+    return result[0] if result else None
 
 
 # ====================================================================== tabs
@@ -116,7 +149,10 @@ class App:
     """Main window: a notebook with one tab per module, and a status bar."""
 
     def __init__(self, root: tk.Tk):
-        from .hash_tab import HashTab        # imported here to avoid circular imports
+        from .aes_tab import AesTab          # imported here to avoid circular imports
+        from .hash_tab import HashTab
+        from .keys_tab import KeysTab
+        from .login_tab import LoginTab
         from .network_tab import NetworkTab
         from .rsa_tab import RsaTab
 
@@ -139,16 +175,19 @@ class App:
                   padding=(6, 2)).pack(fill="x", side="bottom", padx=8, pady=6)
 
         self.modules_tab = ModulesTab(self)
+        self.aes_tab = AesTab(self)
         self.rsa_tab = RsaTab(self)
         self.hash_tab = HashTab(self)
+        self.keys_tab = KeysTab(self)
+        self.login_tab = LoginTab(self)
         self.network_tab = NetworkTab(self)
         tabs = [
             (self.modules_tab, "Modules"),
-            (PendingTab(self, "Block cipher (AES)", "src/ciphers/block_cipher.py"), "AES"),
+            (self.aes_tab, "AES"),
             (self.rsa_tab, "RSA"),
             (self.hash_tab, "Hashing"),
-            (PendingTab(self, "Key management", "src/access/key_management.py"), "Keys"),
-            (PendingTab(self, "Authentication", "src/access/auth.py"), "Login"),
+            (self.keys_tab, "Keys"),
+            (self.login_tab, "Login"),
             (self.network_tab, "Network"),
         ]
         for tab, name in tabs:
