@@ -6,6 +6,7 @@ import base64
 import tkinter as tk
 from tkinter import filedialog, simpledialog, ttk
 
+from src.access.key_management import KeyManager
 from src.ciphers import public_key
 from src.constants import KEYS_DIR
 
@@ -64,12 +65,16 @@ class RsaTab:
         f.rowconfigure(6, weight=2)
 
     # -- keys -------------------------------------------------------------------
-    def _set_key(self, key) -> None:
+    def set_key(self, key) -> None:
         self.private_key = key if key.has_private() else None
         self.public_key = key.publickey()
-        set_text(self.pem, public_key.export_public_key(key).decode())
+        public_pem = public_key.export_public_key(key)
+        set_text(self.pem, public_pem.decode())
         kind = "private + public" if self.private_key else "public only"
-        self.key_info.set(f"RSA-{key.size_in_bits()} key ({kind})   {public_key.fingerprint(key)}")
+        fingerprint = KeyManager.get_key_fingerprint(public_pem)
+        self.key_info.set(f"RSA-{key.size_in_bits()} key ({kind})   SHA-256 fingerprint: {fingerprint[:32]}...")
+
+    _set_key = set_key       # old name, kept so existing code and tests keep working
 
     def generate(self) -> None:
         bits = int(self.bits.get())
@@ -84,7 +89,7 @@ class RsaTab:
         with open(path, "rb") as fh:
             data = fh.read()
         passphrase = None
-        if public_key.is_encrypted_pem(data):
+        if b"ENCRYPTED" in data:
             passphrase = simpledialog.askstring(APP_TITLE, "Passphrase for this private key:",
                                                 show="*", parent=self.app.root)
             if passphrase is None:
@@ -97,25 +102,30 @@ class RsaTab:
         self.app.set_status(f"Loaded {path}")
 
     def save(self) -> None:
-        if not self.public_key:
-            return self.app.error("Generate or load a key first.")
+        """Save the key pair in the keystore with KeyManager (private key encrypted)."""
+        if not self.private_key:
+            return self.app.error("Only a key pair with its private key can be saved in the keystore.\n"
+                                  "To share a public key, use 'Export public key...'.")
         name = simpledialog.askstring(APP_TITLE, "Name for this key pair (letters, digits, - and _):",
                                       parent=self.app.root)
         if not name:
             return
-        passphrase = None
-        if self.private_key:
-            passphrase = simpledialog.askstring(
-                APP_TITLE, "Passphrase to encrypt the private key file:", show="*", parent=self.app.root)
-            if not passphrase:
-                return self.app.error("A passphrase is required to save a private key.")
-        try:
-            pub_path, priv_path = public_key.save_keypair(name.strip(), self.private_key or self.public_key,
-                                                          passphrase)
-        except ValueError as exc:
-            return self.app.error(exc)
-        saved = f"{pub_path.name}" + (f" and {priv_path.name} (encrypted)" if priv_path else "")
-        self.app.info(f"Saved {saved} in {pub_path.parent}")
+        passphrase = simpledialog.askstring(
+            APP_TITLE, "Passphrase to encrypt the private key file:", show="*", parent=self.app.root)
+        if not passphrase:
+            return self.app.error("A passphrase is required to save a private key.")
+        key = self.private_key
+        directory = self.app.keys_tab.directory
+
+        def work():
+            return KeyManager.save_rsa_keypair(name.strip(), public_key.export_private_key(key),
+                                               public_key.export_public_key(key), passphrase, directory)
+
+        def done(paths):
+            self.app.keys_tab.refresh()
+            self.app.info(f"Saved {paths[0].name} (encrypted) and {paths[1].name} in {paths[0].parent}")
+
+        self.app.run_bg(work, done, "Saving the key pair...")
 
     def export_public(self) -> None:
         if not self.public_key:
